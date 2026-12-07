@@ -154,6 +154,9 @@ tape.test("util", function(test) {
 
     test.test(test.name + " - safeProp", function(test) {
         test.equal(util.safeProp("validName"), ".validName", "should use dot notation for simple names");
+        test.equal(util.safeProp("$field"), ".$field", "should use dot notation for names starting with $");
+        test.equal(util.safeProp("_field"), "._field", "should use dot notation for names starting with _");
+        test.equal(util.safeProp("1field"), "[\"1field\"]", "should use bracket notation for names starting with a digit");
         test.equal(util.safeProp("bad\nfield").indexOf("\n"), -1, "should escape line feeds");
         test.equal(util.safeProp("bad\rfield").indexOf("\r"), -1, "should escape carriage returns");
         test.equal(util.safeProp("bad\u0000field").indexOf("\u0000"), -1, "should escape null bytes");
@@ -170,6 +173,64 @@ tape.test("util", function(test) {
         var Message = root.lookupType("Message");
         var msg = Message.create({ "bad\nfield": "ok" });
         test.same(Message.toObject(msg), { "bad\nfield": "ok" }, "should generate usable accessors");
+
+        test.end();
+    });
+
+    test.test(test.name + " - safeProp with digit-leading names", function(test) {
+        var root = protobuf.Root.fromJSON({
+            nested: {
+                Message: {
+                    oneofs: {
+                        "1choice": { oneof: ["a"] }
+                    },
+                    fields: {
+                        "1field": { type: "int32", id: 1 },
+                        a: { type: "int32", id: 2, oneof: "1choice" }
+                    }
+                }
+            }
+        });
+        var Message = root.lookupType("Message");
+        var object = { "1field": 5, a: 7 };
+
+        test.doesNotThrow(function() {
+            Message.verify(object);
+
+            var decoded = Message.decode(Message.encode(object).finish());
+            test.same(Message.toObject(decoded), object, "should encode and decode digit-leading names");
+
+            Message.fromObject(object);
+        }, "should verify and convert digit-leading names");
+
+        test.end();
+    });
+
+    test.test(test.name + " - safeProp with digit-leading repeated and map names", function(test) {
+        var object = { "2list": [1, 2], "3map": { k: 3 } };
+
+        test.doesNotThrow(function() {
+            var root = protobuf.Root.fromJSON({
+                nested: {
+                    Message: {
+                        fields: {
+                            "2list": { rule: "repeated", type: "int32", id: 1 },
+                            "3map": { keyType: "string", type: "int32", id: 2 }
+                        }
+                    }
+                }
+            });
+            var Message = root.lookupType("Message");
+
+            test.equal(Message.verify(object), null, "should verify digit-leading repeated and map names");
+
+            var message = Message.create({});
+            test.same(message["2list"], [], "should initialize digit-leading repeated fields");
+            test.same(message["3map"], {}, "should initialize digit-leading map fields");
+
+            var decoded = Message.decode(Message.encode(Message.fromObject(object)).finish());
+            test.same(Message.toObject(decoded, { arrays: true, objects: true }), object, "should encode and decode digit-leading repeated and map names");
+        }, "should generate code for digit-leading repeated and map names");
 
         test.end();
     });
